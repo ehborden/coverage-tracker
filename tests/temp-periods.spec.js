@@ -95,3 +95,27 @@ test.describe('Grade 12 temp periods', () => {
     expect(await page.evaluate(() => getRoster()[0].tempPeriods)).toEqual([{ day: 'Wednesday', period: 5 }]);
   });
 });
+
+test('Start New Year clears every Grade 12 temp period and says so', async ({ page }) => {
+  await gotoApp(page);
+  const messages = [];
+  page.on('dialog', d => {
+    messages.push(d.message());
+    if (d.type() === 'prompt') return d.accept(d.message().match(/Type (\S+) to clear/)[1]);
+    return d.accept();
+  });
+  await page.evaluate((roster) => {
+    // The two downloads are covered elsewhere; this test is about what gets cleared
+    exportAllData = () => {};
+    exportToExcel = () => {};
+    setRoster(roster);
+    setLog([{ date: '2026-05-20', absentTeacher: 'Absent Teacher', period: 5, coveringTeacher: 'Flagged Teacher' }]);
+    startNewYear();
+  }, [
+    teacher('t1', 'Flagged Teacher', [{ day: 'Wednesday', period: 5 }, { day: 'Friday', period: 2 }]),
+    teacher('t2', 'Absent Teacher', []),
+  ]);
+  expect(await page.evaluate(() => getRoster().map(t => t.tempPeriods))).toEqual([[], []]);
+  expect(messages[0]).toContain('Grade 12 temp periods');
+  expect(messages[messages.length - 1]).toContain('Cleared 2 Grade 12 temp periods.');
+});

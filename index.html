@@ -6333,7 +6333,7 @@ function startNewYear() {
     + `\u2022 ${log.length} log entries\n`
     + `\u2022 coverage totals for ${roster.length} teachers\n`
     + `\u2022 ${datedCount} saved absence and note records\n`
-    + `\u2022 all exclusions and Hi-Avail flags\n\n`
+    + `\u2022 all exclusions, Hi-Avail flags, and Grade 12 temp periods\n\n`
     + `Teachers, tiers, availability, schedule, and room chart are kept.`;
   if (!confirm(intro)) return;
 
@@ -6363,8 +6363,12 @@ function startNewYear() {
 
   // Zero the counters the assigner sorts by, and drop exclusions and Hi-Avail
   // flags, which describe one year's circumstances and should not carry over.
-  let unexcluded = 0, unflagged = 0;
+  // Grade 12 temp periods go too: they are a bare day + period from this
+  // year's schedule, and left in place they point at whatever that slot
+  // holds next year (a prep, a class with students in it).
+  let unexcluded = 0, unflagged = 0, untemped = 0;
   roster.forEach(t => {
+    if (t.tempPeriods && t.tempPeriods.length) { untemped += t.tempPeriods.length; t.tempPeriods = []; }
     t.totalCoverages = 0;
     t.lastCoverageDate = '';
     t.previousCoverageDate = '';
@@ -6397,8 +6401,12 @@ function startNewYear() {
   const cleared = [];
   if (unexcluded) cleared.push(`${unexcluded} exclusion${unexcluded !== 1 ? 's' : ''}`);
   if (unflagged) cleared.push(`${unflagged} Hi-Avail flag${unflagged !== 1 ? 's' : ''}`);
+  if (untemped) cleared.push(`${untemped} Grade 12 temp period${untemped !== 1 ? 's' : ''}`);
+  const clearedText = cleared.length > 1
+    ? cleared.slice(0, -1).join(', ') + ' and ' + cleared[cleared.length - 1]
+    : cleared.join('');
   alert(`${label} archived.`
-    + (cleared.length ? `\n\nCleared ${cleared.join(' and ')}.` : '')
+    + (cleared.length ? `\n\nCleared ${clearedText}.` : '')
     + `\n\nNext: load the new Schedule CSV, then run Sync with Schedule.`);
 }
 
