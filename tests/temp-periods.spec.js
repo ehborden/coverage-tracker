@@ -53,4 +53,45 @@ test.describe('Grade 12 temp periods', () => {
     expect(entry.coveringTeacher).toBe('Flagged Teacher');
     expect(entry.assignReason).toContain('Grade 12 temp period');
   });
+
+  test('a schedule upload drops flags that no longer land on a senior class, and keeps the ones that do', async ({ page }) => {
+    page.on('dialog', d => d.accept());
+    await gotoApp(page);
+    await page.evaluate((roster) => setRoster(roster), [
+      teacher('t1', 'Flagged Teacher', [{ day: 'Monday', period: 1 }, { day: 'Wednesday', period: 5 }]),
+    ]);
+    await page.evaluate((text) => {
+      const file = new File([text], 'schedule.csv', { type: 'text/csv' });
+      loadScheduleCSV({ target: { files: [file], value: '' } });
+    }, 'Teacher,Class ID,Description,Meeting Times,Status,Room,Co-Teacher\n'
+      + 'Flagged Teacher,SPAN 12-3,Spanish 12,M-1,Active,225,\n'
+      + 'Flagged Teacher,SPAN 10-4,Spanish 10,W-5,Active,225,\n');
+    await page.waitForTimeout(200);
+    const temp = await page.evaluate(() => getRoster().find(t => t.name === 'Flagged Teacher').tempPeriods);
+    expect(temp).toEqual([{ day: 'Monday', period: 1 }]);
+  });
+
+  test('opening the Grade 12 window removes stale flags and says so', async ({ page }) => {
+    await gotoApp(page);
+    await page.evaluate((roster) => {
+      setRoster(roster);
+      scheduleData = {
+        'Flagged Teacher': [{ day: 'Wednesday', period: 7, courseName: 'Spanish 12-3', section: 'SPAN 12-3', room: '225' }],
+      };
+      openGrade12TempModal();
+    }, [teacher('t1', 'Flagged Teacher', [{ day: 'Wednesday', period: 5 }])]);
+    await expect(page.locator('.g12-pruned-note')).toContainText('Removed 1 old temp period');
+    expect(await page.evaluate(() => getRoster()[0].tempPeriods)).toEqual([]);
+  });
+
+  test('with no schedule loaded, flags are left alone', async ({ page }) => {
+    await gotoApp(page);
+    const removed = await page.evaluate((roster) => {
+      setRoster(roster);
+      scheduleData = {};
+      return pruneStaleTempPeriods();
+    }, [teacher('t1', 'Flagged Teacher', [{ day: 'Wednesday', period: 5 }])]);
+    expect(removed).toBe(0);
+    expect(await page.evaluate(() => getRoster()[0].tempPeriods)).toEqual([{ day: 'Wednesday', period: 5 }]);
+  });
 });

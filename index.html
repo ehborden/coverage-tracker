@@ -5725,6 +5725,10 @@ function commitScheduleUpload() {
   const unmatchedCo = pending.info.unmatchedCoTeachers || [];
   if (unmatchedCo.length) statusMsg += ` ${unmatchedCo.length} name${unmatchedCo.length !== 1 ? 's' : ''} in the Teachers column matched no teacher: ${unmatchedCo.slice(0, 5).join(', ')}${unmatchedCo.length > 5 ? '...' : ''}.`;
   if (unparsedRows.length > 0) statusMsg += ` ${unparsedRows.length} row(s) had a meeting time that couldn't be read and were skipped.`;
+  // Grade 12 temp periods are a bare day + period, so a new schedule can
+  // leave old ones pointing at a prep or a non-senior class: drop those.
+  const prunedTemp = pruneStaleTempPeriods();
+  if (prunedTemp) statusMsg += ` Removed ${prunedTemp} Grade 12 temp period${prunedTemp !== 1 ? 's' : ''} that no longer fall on a grade 12 class.`;
   showImportAlert(unparsedRows.length > 0 ? 'error' : 'success', statusMsg);
   if (unmatchedCo.length && !pending.reviewed) {
     alert(`These names in the Teachers column didn't match any teacher, so they weren't added as co-teachers:\n\n`
@@ -7092,13 +7096,43 @@ function loadRoomChartCSV(event) {
 function isTempPeriod(teacher, period, day) {
   if (!teacher.tempPeriods || !teacher.tempPeriods.length) return false;
   if (!teacher.tempPeriods.some(tp => tp.period === period && tp.day === day)) return false;
-  const classes = (scheduleData[teacher.name] || []).filter(c => c.day === day && c.period === period);
+  return seniorClassAt(teacher.name, day, period);
+}
+
+// True when the loaded schedule has this teacher teaching only
+// all-grade-12 classes in this slot.
+function seniorClassAt(teacherName, day, period) {
+  const classes = (scheduleData[teacherName] || []).filter(c => c.day === day && c.period === period);
   return classes.length > 0 && classes.every(c => classAllInGrades(c, ['12']));
 }
 
+// Drops every temp flag that no longer lands on a senior class in the
+// loaded schedule, so old flags don't pile up unseen on teachers' records
+// (the Grade 12 window only shows current senior classes, so a stale flag
+// can't be seen or unchecked there). Does nothing with no schedule loaded,
+// since then every flag would look stale. Returns how many were removed.
+function pruneStaleTempPeriods() {
+  if (!Object.keys(scheduleData || {}).length) return 0;
+  const roster = getRoster();
+  let removed = 0;
+  roster.forEach(t => {
+    if (!t.tempPeriods || !t.tempPeriods.length) return;
+    const keep = t.tempPeriods.filter(tp => seniorClassAt(t.name, tp.day, tp.period));
+    if (keep.length === t.tempPeriods.length) return;
+    removed += t.tempPeriods.length - keep.length;
+    t.tempPeriods = keep;
+  });
+  if (removed) setRoster(roster);
+  return removed;
+}
+
 function openGrade12TempModal() {
+  const pruned = pruneStaleTempPeriods();
   const roster = getRoster();
   const body = document.getElementById('grade12-temp-body');
+  const prunedNote = pruned
+    ? `<p class="g12-pruned-note" style="font-size:12px;color:var(--gray-600);margin:0 0 10px">Removed ${pruned} old temp period${pruned !== 1 ? 's' : ''} that no longer fall on a grade 12 class.</p>`
+    : '';
 
   // Find all grade 12 classes per teacher from scheduleData. A combined
   // class like "11/12" still has juniors in it, so it doesn't count.
@@ -7112,12 +7146,12 @@ function openGrade12TempModal() {
   });
 
   if (Object.keys(grade12ByTeacher).length === 0) {
-    body.innerHTML = '<p style="color:var(--gray-400);font-size:13px">No grade 12 classes found in the loaded schedule.</p>';
+    body.innerHTML = prunedNote + '<p style="color:var(--gray-400);font-size:13px">No grade 12 classes found in the loaded schedule.</p>';
     document.getElementById('grade12-temp-modal').classList.add('open');
     return;
   }
 
-  body.innerHTML = Object.entries(grade12ByTeacher).sort((a,b) => a[0].localeCompare(b[0])).map(([teacher, classes]) => {
+  body.innerHTML = prunedNote + Object.entries(grade12ByTeacher).sort((a,b) => a[0].localeCompare(b[0])).map(([teacher, classes]) => {
     const t = roster.find(r => r.name === teacher);
     const tempSet = new Set((t?.tempPeriods || []).map(tp => `${tp.day}-${tp.period}`));
     const rows = classes.map(c => {
