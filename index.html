@@ -3643,7 +3643,8 @@ function assignCoverage(absences, dateStr, outsideSubCount) {
       ? (level === 'MS' ? ' · MS match' : ` · Subject match: ${subject}`)
       : '';
     const tripNote = isFreedOnly(chosen, ab.period) ? ' · Free from grade out' : '';
-    return `Tier ${chosen.tier} · ${wk} coverage${wk !== 1 ? 's' : ''} this week · Last: ${chosen.lastCoverageDate || 'never'} · Total: ${chosen.totalCoverages || 0}${matchNote}${tripNote}`;
+    const tempNote = !dayAvail(chosen).has(ab.period) && isTempPeriod(chosen, ab.period, dayName) ? ' · Grade 12 temp period' : '';
+    return `Tier ${chosen.tier} · ${wk} coverage${wk !== 1 ? 's' : ''} this week · Last: ${chosen.lastCoverageDate || 'never'} · Total: ${chosen.totalCoverages || 0}${matchNote}${tripNote}${tempNote}`;
   };
 
   // Picks made in this run, so the repair step below can find them:
@@ -7083,9 +7084,16 @@ function loadRoomChartCSV(event) {
 //  GRADE 12 TEMPORARY PERIODS
 // ═══════════════════════════════════════════════════════
 
+// A flag only counts while the loaded schedule still has this teacher
+// teaching an all-grade-12 class in that slot. Flags are stored as a bare
+// day + period, so after a new schedule (e.g. a new school year) an old
+// flag can end up pointing at a prep, a Coverage period, or a class with
+// students still in it, and the engine would pick the teacher there.
 function isTempPeriod(teacher, period, day) {
   if (!teacher.tempPeriods || !teacher.tempPeriods.length) return false;
-  return teacher.tempPeriods.some(tp => tp.period === period && tp.day === day);
+  if (!teacher.tempPeriods.some(tp => tp.period === period && tp.day === day)) return false;
+  const classes = (scheduleData[teacher.name] || []).filter(c => c.day === day && c.period === period);
+  return classes.length > 0 && classes.every(c => classAllInGrades(c, ['12']));
 }
 
 function openGrade12TempModal() {
